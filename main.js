@@ -83,7 +83,7 @@ const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const settings = Object.assign(
   { stats: true, keepRunning: false, autostart: false, waAutoload: false,
     quality: 'best', lowLatency: false, autoChat: true, chatMode: 'light', playerMode: 'auto', recent: [], favs: [],
-    updateAuto: true, updateSnoozeUntil: 0, updateLastNotified: 0, twitchClickToMpv: true, adblock: true, ytFirefox: true },
+    updateAuto: true, updateSnoozeUntil: 0, updateLastNotified: 0, twitchClickToMpv: true, adblockYoutube: true, adblockTwitch: true, ytFirefox: true },
   (() => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch { return {}; } })()
 );
 function saveSettings() { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} }
@@ -391,14 +391,19 @@ function setupPermissions() {
 }
 
 // ---------- Werbeblocker (YouTube, Twitch) ----------
-const ADBLOCK_PARTITIONS = ['persist:youtube', 'persist:twitch'];
-function applyAdblock(reload = false) {
-  for (const part of ADBLOCK_PARTITIONS) {
-    const sess = session.fromPartition(part);
-    if (settings.adblock !== false) adblock.enable(sess); else adblock.disable(sess);
+// Je Seite einzeln schaltbar: Partition, Einstellung, Tab zum Neuladen
+const ADBLOCK_SITES = [
+  { part: 'persist:youtube', key: 'adblockYoutube', tab: 'youtube', label: 'YouTube' },
+  { part: 'persist:twitch',  key: 'adblockTwitch',  tab: 'twitchweb', label: 'Twitch' }
+];
+function applyAdblock(reloadKey = null) {
+  for (const site of ADBLOCK_SITES) {
+    const sess = session.fromPartition(site.part);
+    const on = settings[site.key] !== false;
+    if (on) adblock.enable(sess); else adblock.disable(sess);
+    if (site.key === reloadKey) { const v = tabs[site.tab].view; if (v && !v.webContents.isDestroyed()) v.webContents.reload(); }
   }
-  log('Werbeblocker: ' + (settings.adblock !== false ? 'an' : 'aus'));
-  if (reload) for (const id of ['youtube', 'twitchweb']) { const v = tabs[id].view; if (v && !v.webContents.isDestroyed()) v.webContents.reload(); }
+  log('Werbeblocker: ' + ADBLOCK_SITES.map(x => `${x.label} ${settings[x.key] !== false ? 'an' : 'aus'}`).join(', '));
 }
 
 // ---------- Twitch-Kanalsuche ----------
@@ -1112,7 +1117,7 @@ function setSetting(key, value) {
   settings[key] = value;
   saveSettings();
   if (key === 'autostart' || key === 'keepRunning') writeAutostart();
-  if (key === 'adblock') applyAdblock(true);
+  if (key === 'adblockYoutube' || key === 'adblockTwitch') applyAdblock(key);
   if (key === 'ytFirefox' && tabs.youtube.view) {   // YouTube-Tab mit neuer Kennung neu aufbauen
     for (const p of groupPanes(groupOf('youtube'))) unloadPane(p);
     if (activeId === 'youtube') selectTab('youtube'); else sendTabState();
@@ -1127,8 +1132,10 @@ const toggles = () => ([
     click: i => setSetting('stats', i.checked) },
   { label: 'WhatsApp beim Start laden (für Benachrichtigungen)', type: 'checkbox', checked: settings.waAutoload,
     click: i => setSetting('waAutoload', i.checked) },
-  { label: 'Werbeblocker für YouTube und Twitch (uBlock-Origin-Filter)', type: 'checkbox', checked: settings.adblock !== false,
-    click: i => setSetting('adblock', i.checked) },
+  { label: 'Werbeblocker auf YouTube (uBlock-Origin-Filter)', type: 'checkbox', checked: settings.adblockYoutube !== false,
+    click: i => setSetting('adblockYoutube', i.checked) },
+  { label: 'Werbeblocker auf Twitch (uBlock-Origin-Filter)', type: 'checkbox', checked: settings.adblockTwitch !== false,
+    click: i => setSetting('adblockTwitch', i.checked) },
   { label: 'YouTube als Firefox ausgeben (für die Google-Anmeldung)', type: 'checkbox', checked: settings.ytFirefox !== false,
     click: i => setSetting('ytFirefox', i.checked) },
   { label: 'Im Hintergrund weiterlaufen (Tray)', type: 'checkbox', checked: settings.keepRunning,

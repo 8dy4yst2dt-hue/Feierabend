@@ -1,7 +1,7 @@
 {
   "name": "claude-fenster",
   "productName": "Feierabend",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "description": "Claude, WhatsApp und Streams in einem Fenster",
   "main": "main.js",
   "author": "Tim",

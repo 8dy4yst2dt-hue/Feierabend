@@ -38,9 +38,30 @@ async function fetchText(url) {
   return r.text();
 }
 
+// Auf YouTube nur einfache Skriptlets zulassen. Die übrigen uBO-Skriptlets für YouTube (trusted-*, Antworten
+// umschreiben, Seitenskripte entfernen, Timer beschleunigen) setzen voraus, dass sie VOR den Seitenskripten
+// laufen, wie im echten uBlock Origin. Hier werden sie erst nach dem Laden eingespielt und legen dann den
+// Player lahm (schwarze Fläche ohne Steuerleiste).
+const YT_RE = /(^|[,~])([a-z]+\.)?youtube(-nocookie|kids)?\.com([,#]|$)/;
+const YT_SAFE = new Set(['set', 'set-constant', 'json-prune', 'href-sanitizer']);
+function filterYoutubeScriptlets(text) {
+  let dropped = 0;
+  const out = text.split('\n').filter(line => {
+    const i = line.indexOf('##+js(');
+    if (i <= 0 || !YT_RE.test(line.slice(0, i))) return true;
+    const name = line.slice(i + 6).split(/[,)]/)[0].trim().replace(/\.js$/, '');
+    if (YT_SAFE.has(name)) return true;
+    dropped++;
+    return false;
+  });
+  return { text: out.join('\n'), dropped };
+}
+
 async function buildFresh() {
   const lists = await Promise.all(LISTS.map(fetchText));
-  const engine = ElectronBlocker.parse(lists.join('\n'), { enableCompression: true, loadNetworkFilters: true, loadCosmeticFilters: true });
+  const { text, dropped } = filterYoutubeScriptlets(lists.join('\n'));
+  log(`Werbeblocker: ${dropped} YouTube-Skriptlets ausgelassen (würden den Player stören)`);
+  const engine = ElectronBlocker.parse(text, { enableCompression: true, loadNetworkFilters: true, loadCosmeticFilters: true });
   try {
     const res = await fetchText(RESOURCES_URL);
     engine.updateResources(res, '' + res.length);   // uBO-Skriptlets (z. B. gegen YouTube-Werbung)
@@ -71,7 +92,8 @@ function attach(engine) {
 // Startet den Blocker (aus dem Zwischenspeicher sofort, frische Listen im Hintergrund)
 async function init(opts) {
   ({ log, fetch: fetchFn } = opts);
-  cacheFile = path.join(opts.dir, 'adblock-engine.bin');
+  try { fs.unlinkSync(path.join(opts.dir, 'adblock-engine.bin')); } catch {}   // alter Stand mit YouTube-Störern
+  cacheFile = path.join(opts.dir, 'adblock-engine-v2.bin');
   const cached = loadCached();
   if (cached) { attach(cached.engine); log('Werbeblocker: aus Zwischenspeicher geladen'); }
   if (!cached || cached.age > MAX_AGE) await refresh();
@@ -98,4 +120,4 @@ function disable(sess) {
 
 const stats = () => ({ ready: !!blocker, blocked: blockedCount, listsAt });
 
-module.exports = { init, enable, disable, refresh, stats };
+module.exports = { init, enable, disable, refresh, stats, filterYoutubeScriptlets };
