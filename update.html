@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Update</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #262624; color: #e8e6e1;
+    font: 14px system-ui, sans-serif; }
+  body { display: flex; justify-content: center; overflow: auto; }
+  .wrap { width: min(760px, 92vw); padding: 28px 0 40px; }
+  h2 { margin: 0 0 4px; font-weight: 600; }
+  .sub { color: #8a867e; margin-bottom: 18px; font-size: 13px; }
+  .row { display: flex; gap: 8px; margin: 12px 0; align-items: center; flex-wrap: wrap; }
+  button { padding: 11px 18px; border-radius: 10px; border: 0; background: #d97757; color: #1f1e1d;
+    font-weight: 700; cursor: pointer; font-size: 14px; }
+  button.sec { background: #3d3b38; color: #e8e6e1; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  label { display: flex; gap: 6px; align-items: center; color: #c9c5bd; }
+  #status { margin: 6px 0 4px; padding: 14px 16px; border-radius: 10px; font-weight: 600; background: #33312f; }
+  #status.ok { background: #233026; color: #8fd19e; }
+  #status.warn { background: #3a3020; color: #f0c674; }
+  #status.err { background: #3b2422; color: #ff8a7a; }
+  #detail { color: #c9c5bd; font-size: 13px; line-height: 1.5; margin-bottom: 6px; }
+  table { border-collapse: collapse; margin-top: 8px; }
+  td { padding: 4px 18px 4px 0; }
+  td:first-child { color: #8a867e; }
+  td:last-child { font-family: ui-monospace, monospace; font-size: 13px; }
+  .sect { color: #8a867e; font-size: 11px; margin-top: 24px; text-transform: uppercase; letter-spacing: .05em; }
+  pre { background: #1a1918; border-radius: 8px; padding: 10px 12px; font: 12px ui-monospace, monospace;
+    color: #c9c5bd; white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
+  .hint { color: #8a867e; font-size: 12px; line-height: 1.5; }
+  #snooze { color: #8a867e; font-size: 12px; }
+  #bar { height: 8px; background: #1a1918; border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  #fill { height: 100%; width: 0; background: #d97757; transition: width .2s; }
+  #ierr { color: #ff8a7a; font-size: 13px; margin-top: 6px; }
+</style>
+<div class="wrap">
+  <h2>Update</h2>
+  <div class="sub">Prüft, ob es für den eingebauten Browser-Teil (Electron/Chromium) Sicherheitsupdates gibt.</div>
+
+  <div id="status">Noch nicht geprüft</div>
+  <div id="detail"></div>
+  <div class="row">
+    <button id="check">Jetzt prüfen</button>
+    <button id="s1" class="sec" hidden>Morgen erinnern</button>
+    <button id="s7" class="sec" hidden>In 7 Tagen erinnern</button>
+    <span id="snooze"></span>
+  </div>
+  <label><input type="checkbox" id="auto"> Automatisch prüfen und erinnern (beim Start und alle 12 Stunden)</label>
+
+  <div class="sect">Versionen</div>
+  <table id="versions"></table>
+
+  <div class="sect">Aktualisieren</div>
+  <div class="hint">Lädt die offizielle Electron-Version von GitHub, prüft sie gegen die veröffentlichte SHA256-Prüfsumme
+    und übernimmt die Sicherheits-Einstellungen dieser App. Deine Logins bleiben erhalten. Startet die neue Version nicht,
+    fällt die App von selbst auf die vorherige zurück.</div>
+  <div class="row">
+    <button id="install" hidden></button>
+    <button id="restart" hidden>Jetzt neu starten</button>
+    <button id="rollback" class="sec" hidden>Zur vorherigen Version zurück</button>
+  </div>
+  <div id="prog" hidden><div id="bar"><div id="fill"></div></div><div id="ptext" class="hint"></div></div>
+  <div id="ierr" hidden></div>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const fmt = t => t ? new Date(t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '–';
+
+  function render(s) {
+    const st = $('status');
+    st.className = { ok: 'ok', major: 'ok', patch: 'warn', unsupported: 'err', error: 'err' }[s.status] || '';
+    st.textContent = s.checking ? 'Prüfe …' : s.title;
+    $('detail').textContent = s.detail || '';
+    $('check').disabled = s.checking;
+    const nag = s.status === 'patch' || s.status === 'unsupported';
+    $('s1').hidden = $('s7').hidden = !nag;
+    $('snooze').textContent = nag && s.snoozeUntil > Date.now() ? 'Erinnerung pausiert bis ' + fmt(s.snoozeUntil) : '';
+    $('auto').checked = s.auto;
+
+    const rows = [
+      ['App', s.appVersion],
+      ['Electron (läuft gerade)', s.current.electron + (s.runtime.isRuntime ? '  (nachgeladen)' : '  (aus der AppImage)')],
+      ['Electron in der AppImage', s.runtime.builtin],
+      ['Nachgeladene Version', s.runtime.installed || '–'],
+      ['Chromium (läuft gerade)', s.current.chrome],
+      ['Neueste Electron-Version', s.latest || '–'],
+      ['Neueste in deiner Reihe ' + s.current.major + '.x', s.lineLatest || '–'],
+      ['Zuletzt geprüft', fmt(s.lastCheck)]
+    ];
+    const tb = $('versions'); tb.textContent = '';
+    for (const [k, v] of rows) {
+      const tr = document.createElement('tr');
+      for (const x of [k, v]) { const td = document.createElement('td'); td.textContent = x; tr.appendChild(td); }
+      tb.appendChild(tr);
+    }
+    const inst = s.install, rt = s.runtime;
+    if (rt.pendingRestart && !inst.busy) { st.className = 'ok'; st.textContent = 'Electron ' + rt.installed + ' ist bereit'; $('detail').textContent = 'Neu starten, um die aktualisierte Version zu benutzen.'; $('s1').hidden = $('s7').hidden = true; }
+    $('install').hidden = !s.target || !rt.supported || rt.pendingRestart || inst.busy;
+    $('install').textContent = 'Jetzt aktualisieren auf Electron ' + (s.target || '');
+    $('restart').hidden = !rt.pendingRestart || inst.busy;
+    $('rollback').hidden = !rt.canRollback || inst.busy;
+    $('prog').hidden = !inst.busy;
+    $('fill').style.width = (inst.pct || 0) + '%';
+    $('ptext').textContent = inst.text;
+    $('ierr').hidden = !inst.error;
+    $('ierr').textContent = inst.error ? 'Update fehlgeschlagen: ' + inst.error : '';
+    if (!rt.supported) $('ierr').hidden = false, $('ierr').textContent = 'Selbst-Update geht nur, wenn die App als AppImage läuft.';
+  }
+
+  $('check').onclick = () => window.updateApi.check();
+  $('s1').onclick = () => window.updateApi.snooze(1);
+  $('s7').onclick = () => window.updateApi.snooze(7);
+  $('auto').onchange = e => window.updateApi.setAuto(e.target.checked);
+  $('install').onclick = () => window.updateApi.install();
+  $('rollback').onclick = () => { if (confirm('Zur vorherigen Version zurück und neu starten?')) window.updateApi.rollback(); };
+  $('restart').onclick = () => window.updateApi.restart();
+  window.updateApi.onState(render);
+  window.updateApi.ready();
+</script>

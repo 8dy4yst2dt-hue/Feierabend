@@ -1,0 +1,159 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Stream</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #262624; color: #e8e6e1;
+    font: 14px system-ui, sans-serif; }
+  body { display: flex; justify-content: center; overflow: auto; }
+  .wrap { width: min(760px, 92vw); padding: 28px 0 40px; }
+  h2 { margin: 0 0 4px; font-weight: 600; }
+  .sub { color: #8a867e; margin-bottom: 18px; font-size: 13px; }
+  .row { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { flex: 1; min-width: 260px; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid #3d3b38; background: #1f1e1d; color: #fff; font-size: 15px; }
+  input[type=text]:focus { outline: none; border-color: #d97757; }
+  button { padding: 11px 18px; border-radius: 10px; border: 0; background: #d97757; color: #1f1e1d;
+    font-weight: 700; cursor: pointer; font-size: 14px; }
+  button.sec { background: #3d3b38; color: #e8e6e1; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  select { background: #1f1e1d; color: #e8e6e1; border: 1px solid #3d3b38; border-radius: 8px; padding: 6px 8px; }
+  label { display: flex; gap: 6px; align-items: center; color: #c9c5bd; }
+  #status { margin: 16px 0 8px; font-weight: 600; }
+  #status.err { color: #ff8a7a; }
+  #status.ok { color: #8fd19e; }
+  #log { background: #1a1918; border-radius: 8px; padding: 10px 12px; font: 12px ui-monospace, monospace;
+    color: #9b978f; white-space: pre-wrap; word-break: break-all; min-height: 56px; max-height: 190px; overflow: auto; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+  .chip { padding: 5px 11px; border-radius: 14px; background: #33312f; cursor: pointer; font-size: 12px; }
+  .chip:hover { background: #44413e; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; }
+  .chip button { all: unset; cursor: pointer; opacity: .45; font-size: 12px; line-height: 1; }
+  .chip button:hover { opacity: 1; }
+  .chip.fav { background: #4a3b2c; }
+  .sect { color: #8a867e; font-size: 11px; margin-top: 16px; text-transform: uppercase; letter-spacing: .05em; }
+  #info { color: #8a867e; font-size: 12px; margin-top: 12px; line-height: 1.5; }
+  details.opts { margin: 4px 0 8px; }
+  details.opts summary { cursor: pointer; color: #8a867e; font-size: 12px; user-select: none; }
+  details.opts .row { margin-top: 8px; }
+  /* Schmale Spalte im Twitch-Tab */
+  @media (max-width: 620px) {
+    body { justify-content: stretch; font-size: 13px; }
+    .wrap { width: auto; flex: 1; padding: 10px 12px 14px; }
+    h2, .sub, #chat, #autoChatLbl { display: none; }
+    input[type=text] { min-width: 0; padding: 8px 10px; font-size: 13px; }
+    button { padding: 8px 12px; font-size: 13px; }
+    .row { gap: 6px; margin-bottom: 6px; }
+    #status { margin: 4px 0; font-size: 13px; }
+    #log { min-height: 0; max-height: 64px; font-size: 11px; }
+    #log:empty { display: none; }
+    .sect { margin-top: 8px; }
+    .chips { margin-top: 6px; }
+    #info { margin-top: 8px; font-size: 11px; }
+  }
+</style>
+<div class="wrap">
+  <h2>Stream</h2>
+  <div class="sub">Link einfügen, und der Stream startet in mpv. Mit streamlink, also ohne Werbung.</div>
+
+  <div class="row">
+    <input id="url" type="text" autofocus spellcheck="false" autocomplete="off"
+           placeholder="Link oder Kanalname einfügen">
+    <button id="start">▶ Start</button>
+    <button id="stop" class="sec" disabled>■ Stop</button>
+  </div>
+
+  <details class="opts"><summary>Einstellungen</summary>
+  <div class="row">
+    <label>Qualität
+      <select id="quality">
+        <option>best</option><option>1080p60</option><option>720p60</option><option>720p</option>
+        <option>480p</option><option>360p</option><option>160p</option><option>audio_only</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="lowLatency"> Niedrige Latenz</label>
+    <label id="autoChatLbl"><input type="checkbox" id="autoChat"> Chat automatisch laden</label>
+    <label title="Lädt den echten Twitch-Chat mit deinem Login (mehr RAM). Umschalten: Strg+Umschalt+W"><input type="checkbox" id="chatWrite"> Im Chat schreiben (Twitch-Login)</label>
+    <label>Player
+      <select id="playerMode">
+        <option value="auto">automatisch</option><option value="flatpak">mpv (Flatpak)</option><option value="mpv">mpv (Brew/System)</option>
+      </select>
+    </label>
+    <label title="Ein Klick auf einen Kanal in der Twitch-Suche startet ihn werbefrei in mpv, statt ihn auf der Seite abzuspielen"><input type="checkbox" id="clickMpv"> Klick auf Kanal startet in mpv</label>
+    <button id="chat" class="sec">Chat öffnen</button>
+  </div>
+
+  </details>
+
+  <div id="status">Bereit</div>
+  <div id="log"></div>
+  <div class="sect" id="favHead" hidden>Favoriten</div>
+  <div class="chips" id="favs" style="margin-top:6px"></div>
+  <div class="sect" id="recentHead" hidden>Zuletzt gesehen</div>
+  <div class="chips" id="recent" style="margin-top:6px"></div>
+  <div id="info"></div>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const api = window.streamApi;
+
+  function start(value) {
+    const v = (value || $('url').value).trim();
+    if (v) api.start(v);
+  }
+  $('start').addEventListener('click', () => start());
+  $('stop').addEventListener('click', () => api.stop());
+  $('chat').addEventListener('click', () => api.openChat());
+  $('url').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+  // Einfügen startet sofort: der eingefügte Text steht erst nach dem Event im Feld
+  $('url').addEventListener('paste', () => setTimeout(() => start(), 0));
+  $('quality').addEventListener('change', e => api.set('quality', e.target.value));
+  $('playerMode').addEventListener('change', e => api.set('playerMode', e.target.value));
+  $('lowLatency').addEventListener('change', e => api.set('lowLatency', e.target.checked));
+  $('autoChat').addEventListener('change', e => api.set('autoChat', e.target.checked));
+  $('chatWrite').addEventListener('change', e => api.set('chatMode', e.target.checked ? 'twitch' : 'light'));
+  $('clickMpv').addEventListener('change', e => api.set('twitchClickToMpv', e.target.checked));
+
+  function render(s) {
+    const st = $('status');
+    st.textContent = s.status;
+    st.className = s.error ? 'err' : (s.running ? 'ok' : '');
+    $('start').textContent = s.running ? '↻ Neu' : '▶ Start';
+    $('stop').disabled = !s.running;
+    $('log').textContent = (s.lines || []).join('\n');
+    $('log').scrollTop = $('log').scrollHeight;
+    if (document.activeElement !== $('quality')) $('quality').value = s.settings.quality;
+    if (document.activeElement !== $('playerMode')) $('playerMode').value = s.settings.playerMode;
+    $('lowLatency').checked = !!s.settings.lowLatency;
+    $('autoChat').checked = !!s.settings.autoChat;
+    $('chatWrite').checked = s.settings.chatMode === 'twitch';
+    $('clickMpv').checked = s.settings.twitchClickToMpv !== false;
+    const favs = s.favs || [], recent = (s.recent || []).filter(r => !favs.includes(r));
+    const fill = (box, list, isFav) => {
+      box.textContent = '';
+      for (const r of list) {
+        const c = document.createElement('span');
+        c.className = 'chip' + (isFav ? ' fav' : '');
+        const t = document.createElement('span');
+        t.textContent = r; t.title = 'Starten'; t.style.cursor = 'pointer';
+        t.addEventListener('click', () => start(r));
+        const star = document.createElement('button');
+        star.textContent = isFav ? '★' : '☆'; star.title = isFav ? 'Aus Favoriten entfernen' : 'Als Favorit merken';
+        star.addEventListener('click', () => api.fav(r, isFav ? 'unpin' : 'pin'));
+        const x = document.createElement('button');
+        x.textContent = '×'; x.title = 'Aus der Liste löschen';
+        x.addEventListener('click', () => api.fav(r, 'remove'));
+        c.append(t, star, x);
+        box.appendChild(c);
+      }
+    };
+    fill($('favs'), favs, true); fill($('recent'), recent, false);
+    $('favHead').hidden = !favs.length; $('recentHead').hidden = !recent.length;
+    const info = [];
+    info.push('streamlink: ' + (s.tools.streamlink || 'nicht gefunden'));
+    info.push('Player: ' + (s.tools.player || 'nicht gefunden'));
+    $('info').textContent = info.join('  ·  ');
+  }
+  api.onState(render);
+  api.ready();
+</script>

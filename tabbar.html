@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 34px; background: #1f1e1d; overflow: hidden;
+    font: 13px system-ui, sans-serif; color: #c9c5bd; user-select: none; }
+  #bar { display: flex; height: 34px; align-items: stretch; padding-left: 6px; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 0 14px; cursor: pointer;
+    border-bottom: 2px solid transparent; box-sizing: border-box; }
+  .tab:hover { background: #2a2928; }
+  .tab.active { color: #fff; border-bottom-color: #d97757; background: #262624; }
+  .tab.off .label { opacity: .6; }
+  .badge { background: #d97757; color: #1f1e1d; border-radius: 9px; padding: 0 6px;
+    font-size: 11px; font-weight: 700; line-height: 16px; }
+  .mem { font-size: 11px; color: #8a867e; }
+  .note { font-size: 12px; color: #d97757; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x { font-size: 15px; line-height: 16px; color: #8a867e; padding: 0 5px; border-radius: 4px; }
+  .gear { margin-left: auto; padding: 0 14px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: #8a867e; }
+  .gear:hover { background: #2a2928; color: #fff; }
+  .x:hover { background: #3a3937; color: #fff; }
+</style>
+<div id="bar"></div>
+<script>
+  const bar = document.getElementById('bar');
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function render(state) {
+    bar.textContent = '';
+    for (const t of state.tabs) {
+      const tab = el('div', 'tab' + (t.id === state.active ? ' active' : '') + (t.loaded ? '' : ' off'));
+      tab.title = t.loaded ? t.label : t.label + ' (wird beim ersten Klick geladen)';
+      tab.appendChild(el('span', 'label', t.label));
+      if (t.badge > 0) tab.appendChild(el('span', 'badge', String(t.badge)));
+      if (t.note) tab.appendChild(el('span', 'note', t.note));
+      if (t.loaded && t.mem > 0) tab.appendChild(el('span', 'mem', t.mem + ' MB'));
+      if (t.loaded && t.closable) {
+        const x = el('span', 'x', '×');
+        x.title = 'Tab entladen (gibt Arbeitsspeicher frei)';
+        x.addEventListener('click', ev => { ev.stopPropagation(); window.tabsApi.unload(t.id); });
+        tab.appendChild(x);
+      }
+      tab.addEventListener('click', () => window.tabsApi.select(t.id));
+      bar.appendChild(tab);
+    }
+    const gear = el('div', 'gear', '⚙ Einstellungen');
+    gear.title = 'Werbeblocker, YouTube-Kennung, Autostart …';
+    gear.addEventListener('click', () => { const r = gear.getBoundingClientRect(); window.tabsApi.settings(r.left, r.bottom); });
+    bar.appendChild(gear);
+  }
+  window.tabsApi.onState(render);
+</script>

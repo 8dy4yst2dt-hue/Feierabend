@@ -1,0 +1,47 @@
+{
+  "name": "claude-fenster",
+  "productName": "Feierabend",
+  "version": "1.9.3",
+  "description": "Claude, WhatsApp und Streams in einem Fenster",
+  "main": "main.js",
+  "author": "Tim",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "claude-fenster",
+    "productName": "Feierabend",
+    "executableName": "claude-fenster",
+    "files": [
+      "*.js",
+      "*.html",
+      "build/icon.png",
+      "package.json"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "enableCookieEncryption": true
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "executableArgs": [],
+      "artifactName": "Feierabend-${arch}.AppImage"
+    },
+    "publish": null
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "2.20.3"
+  }
+}
