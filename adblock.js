@@ -43,7 +43,16 @@ async function fetchText(url) {
 // laufen, wie im echten uBlock Origin. Hier werden sie erst nach dem Laden eingespielt und legen dann den
 // Player lahm (schwarze Fläche ohne Steuerleiste).
 const YT_RE = /(^|[,~])([a-z]+\.)?youtube(-nocookie|kids)?\.com([,#]|$)/;
-const YT_SAFE = new Set(['set', 'set-constant', 'json-prune', 'href-sanitizer']);
+// json-prune fehlt bewusst: Es ersetzt Function.prototype.toString. Im echten uBO teilen sich alle Skriptlets
+// einen Zustand; hier läuft jedes für sich, die Ersetzungen rufen sich dann endlos gegenseitig auf
+// ("Maximum call stack size exceeded"), und der YouTube-Player, der toString prüft, stürzt ab.
+const YT_SAFE = new Set(['set', 'set-constant', 'href-sanitizer']);
+// Diese zwei Abrufe leitet uBO auf harmlose Ersatzdateien um. In Electron geht das nur als data:-URL, die Chromium
+// ablehnt (ERR_UNSAFE_REDIRECT); YouTube wertet den Fehlschlag als Werbeblocker. Darum auf YouTube durchlassen.
+const YT_EXCEPTIONS = [
+  '@@||static.doubleclick.net/instream/ad_status.js$script,domain=youtube.com',
+  '@@||googleads.g.doubleclick.net/pagead/id$xhr,domain=youtube.com'
+];
 function filterYoutubeScriptlets(text) {
   let dropped = 0;
   const out = text.split('\n').filter(line => {
@@ -54,7 +63,7 @@ function filterYoutubeScriptlets(text) {
     dropped++;
     return false;
   });
-  return { text: out.join('\n'), dropped };
+  return { text: out.concat(YT_EXCEPTIONS).join('\n'), dropped };
 }
 
 async function buildFresh() {
@@ -93,7 +102,8 @@ function attach(engine) {
 async function init(opts) {
   ({ log, fetch: fetchFn } = opts);
   try { fs.unlinkSync(path.join(opts.dir, 'adblock-engine.bin')); } catch {}   // alter Stand mit YouTube-Störern
-  cacheFile = path.join(opts.dir, 'adblock-engine-v2.bin');
+  try { fs.unlinkSync(path.join(opts.dir, 'adblock-engine-v2.bin')); } catch {}   // Stand mit json-prune
+  cacheFile = path.join(opts.dir, 'adblock-engine-v3.bin');
   const cached = loadCached();
   if (cached) { attach(cached.engine); log('Werbeblocker: aus Zwischenspeicher geladen'); }
   if (!cached || cached.age > MAX_AGE) await refresh();

@@ -230,7 +230,8 @@ X-GNOME-Autostart-enabled=true
 const GROUPS = [
   { id: 'claude',   label: 'Claude',   panes: ['claude'],                       closable: false },
   { id: 'whatsapp', label: 'WhatsApp', panes: ['whatsapp'],                     closable: true },
-  { id: 'twitch',   label: 'Twitch',   panes: ['twitchweb', 'stream', 'chat'],  closable: true },
+  { id: 'twitch',   label: 'Twitch',   panes: ['twitchweb', 'stream'],          closable: true },
+  { id: 'chat',     label: 'Twitch-Chat', panes: ['chat'],                     closable: true },
   { id: 'youtube',  label: 'YouTube',  panes: ['youtube'],                      closable: true },
   { id: 'discord',  label: 'Discord',  panes: ['discord'],                      closable: true },
   { id: 'update',   label: 'Update',   panes: ['update'],                       closable: true }
@@ -243,7 +244,7 @@ const tabs = {
   whatsapp:  mkPane('whatsapp',  { group: 'whatsapp', label: 'WhatsApp', kind: 'web', url: WA_URL, partition: 'persist:whatsapp', hosts: WA_HOSTS }),
   twitchweb: mkPane('twitchweb', { group: 'twitch',   label: 'Twitch',   kind: 'web', url: TWITCH_URL, partition: 'persist:twitch', hosts: TWITCH_LOGIN_HOSTS }),
   stream:    mkPane('stream',    { group: 'twitch',   label: 'Stream',   kind: 'stream' }),
-  chat:      mkPane('chat',      { group: 'twitch',   label: 'Chat',     kind: 'chat', channel: '' }),
+  chat:      mkPane('chat',      { group: 'chat',     label: 'Twitch-Chat',     kind: 'chat', channel: '' }),
   youtube:   mkPane('youtube',   { group: 'youtube',  label: 'YouTube',  kind: 'web', url: YT_URL, partition: 'persist:youtube', hosts: YT_HOSTS }),
   discord:   mkPane('discord',   { group: 'discord',  label: 'Discord',  kind: 'web', url: DC_URL, partition: 'persist:discord', hosts: DC_HOSTS }),
   update:    mkPane('update',    { group: 'update',   label: 'Update',   kind: 'update' })
@@ -328,13 +329,11 @@ function layout() {
     const v = tabs[id].view;
     if (v && tabs[id].group !== 'twitch') v.setBounds({ x: 0, y, width, height: H });
   }
-  // Twitch: links Kanalsuche, rechts Stream-Steuerung über dem Chat
+  // Twitch: links Kanalsuche, rechts die Stream-Steuerung (der Chat hat einen eigenen Tab)
   const RW = Math.min(440, Math.max(320, Math.round(width * 0.28)));
   const LW = Math.max(0, width - RW);
-  const SH = Math.min(260, Math.round(H * 0.5));
-  const b = { twitchweb: { x: 0, y, width: LW, height: H }, stream: { x: LW, y, width: RW, height: SH },
-              chat: { x: LW, y: y + SH, width: RW, height: Math.max(0, H - SH) } };
-  for (const id of ['twitchweb', 'stream', 'chat']) if (tabs[id].view) tabs[id].view.setBounds(b[id]);
+  const b = { twitchweb: { x: 0, y, width: LW, height: H }, stream: { x: LW, y, width: RW, height: H } };
+  for (const id of ['twitchweb', 'stream']) if (tabs[id].view) tabs[id].view.setBounds(b[id]);
 }
 
 function showWindow() {
@@ -356,7 +355,7 @@ function handleShortcut(e, input) {
   const ctrl = input.control || input.meta, k = String(input.key).toLowerCase();
   let used = true;
   if (ctrl && !input.shift && k === 'r') { const wc = activeWc(); wc && wc.reload(); }
-  else if (ctrl && /^[1-6]$/.test(k)) selectTab(TAB_ORDER[Number(k) - 1]);
+  else if (ctrl && /^[1-9]$/.test(k) && TAB_ORDER[Number(k) - 1]) selectTab(TAB_ORDER[Number(k) - 1]);
   else if (ctrl && k === 'tab') {
     const i = TAB_ORDER.indexOf(activeId), n = TAB_ORDER.length;
     selectTab(TAB_ORDER[(i + (input.shift ? n - 1 : 1)) % n]);
@@ -938,7 +937,7 @@ ipcMain.on('stream-fav', (e, label, action) => {
   else return;
   saveSettings(); sendStreamState();
 });
-ipcMain.on('stream-open-chat', e => { if (fromStream(e)) selectTab('twitch'); });
+ipcMain.on('stream-open-chat', e => { if (fromStream(e)) selectTab('chat'); });
 ipcMain.on('stream-set', (e, key, val) => {
   if (!fromStream(e)) return;
   if (key === 'quality' && QUALITIES.includes(val)) settings.quality = val;
@@ -1190,6 +1189,7 @@ function buildTrayMenu() {
     { label: 'Claude', click: () => { showWindow(); selectTab('claude'); } },
     { label: 'WhatsApp', click: () => { showWindow(); selectTab('whatsapp'); } },
     { label: 'Twitch', click: () => { showWindow(); selectTab('twitch'); } },
+    { label: 'Twitch-Chat', click: () => { showWindow(); selectTab('chat'); } },
     { label: 'YouTube', click: () => { showWindow(); selectTab('youtube'); } },
     { label: 'Discord', click: () => { showWindow(); selectTab('discord'); } },
     { label: needsUpdate() ? 'Update ⚠' : 'Update', click: () => { showWindow(); selectTab('update'); } },
