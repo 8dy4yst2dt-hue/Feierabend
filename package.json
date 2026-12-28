@@ -37,7 +37,7 @@
       "icon": "build/icon.png",
       "category": "Utility",
       "executableArgs": [],
-      "artifactName": "Feierabend-${arch}.AppImage"
+      "artifactName": "Feierabend-${version}.AppImage"
     },
     "publish": null
   },
