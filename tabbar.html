@@ -12,7 +12,9 @@
   .btn { -webkit-app-region: no-drag; display: flex; align-items: center; justify-content: center;
     height: 30px; min-width: 32px; padding: 0 6px; box-sizing: border-box; border-radius: 6px;
     border: 1px solid #3a3937; background: #2a2928; color: #c9c5bd; cursor: pointer; }
-  .btn[hidden] { display: none; }
+  .pipb { display: flex; align-items: center; color: #7f7b74; padding: 2px 3px; border-radius: 4px; margin-right: -4px; }
+  .pipb:hover { background: #4a4947; color: #fff; }
+  .pipb svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; }
   .btn:hover { background: #343331; color: #fff; }
   .btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 
@@ -56,9 +58,6 @@
   <div id="tabs"></div>
   <div class="side right">
     <span id="stats"></span>
-    <div class="btn" id="pip" title="Video als Bild-im-Bild (Strg+Umschalt+P)" hidden>
-      <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><rect x="8" y="8" width="5" height="4" rx=".5" fill="currentColor" stroke="none"/></svg>
-    </div>
     <div class="wc" id="min" title="Minimieren"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></div>
     <div class="wc" id="max" title="Maximieren"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8"/></svg></div>
     <div class="wc close" id="close" title="Schließen"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></div>
@@ -74,7 +73,6 @@
     return e;
   }
   function render(state) {
-    document.getElementById('pip').hidden = !state.pip;
     tabsEl.textContent = '';
     for (const t of state.tabs) {
       const tab = el('div', 'tab' + (t.id === state.active ? ' active' : '') + (t.loaded ? '' : ' off'));
@@ -83,6 +81,13 @@
       if (t.badge > 0) tab.appendChild(el('span', 'badge', String(t.badge)));
       if (t.note) tab.appendChild(el('span', 'note', t.note));
       if (t.loaded && t.mem > 0) tab.appendChild(el('span', 'mem', t.mem + ' MB'));
+      if (t.pip) {
+        const b = el('span', 'pipb');
+        b.title = 'Video als Bild-im-Bild herauslösen oder zurückholen (Strg+Umschalt+P)';
+        b.innerHTML = '<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><rect x="8" y="8" width="5" height="4" rx=".5" fill="currentColor" stroke="none"/></svg>';
+        b.addEventListener('click', ev => { ev.stopPropagation(); api.pip(t.id); });
+        tab.appendChild(b);
+      }
       if (t.loaded && t.closable) {
         const x = el('span', 'x', '×');
         x.title = 'Tab entladen (gibt Arbeitsspeicher frei)';
@@ -105,7 +110,6 @@
   document.getElementById('gear').addEventListener('click', e => {
     const r = e.currentTarget.getBoundingClientRect(); api.settings(r.left, r.bottom);
   });
-  document.getElementById('pip').addEventListener('click', () => api.win('pip'));
   document.getElementById('min').addEventListener('click', () => api.win('min'));
   maxBtn.addEventListener('click', () => api.win('max'));
   document.getElementById('close').addEventListener('click', () => api.win('close'));

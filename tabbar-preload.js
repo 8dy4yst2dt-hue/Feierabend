@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('tabsApi', {
   select: id => ipcRenderer.send('tab-select', String(id)),
   settings: (x, y) => ipcRenderer.send('settings-menu', Number(x), Number(y)),
+  pip: id => ipcRenderer.send('tab-pip', String(id)),
   unload: id => ipcRenderer.send('tab-unload', String(id)),
   win: what => ipcRenderer.send('win-ctl', String(what)),
   onStats: cb => ipcRenderer.on('stats', (_e, s) => cb(s)),

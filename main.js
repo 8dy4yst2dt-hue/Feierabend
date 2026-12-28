@@ -228,7 +228,7 @@ X-GNOME-Autostart-enabled=true
 // Ein Tab in der Leiste (GROUPS) besteht aus einer oder mehreren Ansichten (Panes).
 // Twitch = Kanalsuche (links) + Stream-Steuerung (rechts oben) + Chat (rechts unten).
 const GROUPS = [
-  { id: 'claude',   label: 'Claude',   panes: ['claude'],                       closable: false },
+  { id: 'claude',   label: 'Claude',   panes: ['claude'],                       closable: true },
   { id: 'whatsapp', label: 'WhatsApp', panes: ['whatsapp'],                     closable: true },
   { id: 'twitch',   label: 'Twitch',   panes: ['twitchweb', 'stream'],          closable: true },
   { id: 'chat',     label: 'Twitch-Chat', panes: ['chat'],                     closable: true },
@@ -307,7 +307,6 @@ function sendTabState() {
   if (!tabbarView || tabbarView.webContents.isDestroyed()) return;
   tabbarView.webContents.send('state', {
     active: activeId,
-    pip: PIP_TABS.includes(activeId) && !!(tabs[activeId] && tabs[activeId].view),
     tabs: GROUPS.map(g => {
       const ps = groupPanes(g);
       return {
@@ -315,6 +314,7 @@ function sendTabState() {
         badge: ps.reduce((a, p) => a + (p.badge || 0), 0),
         mem: ps.reduce((a, p) => a + (p.view ? p.mem : 0), 0),
         loaded: ps.some(p => p.view),
+        pip: PIP_TABS.includes(g.id) && ps.some(p => p.view),
         note: ps.map(p => p.note).find(Boolean) || ''
       };
     })
@@ -695,7 +695,13 @@ function unloadTab(id) {
   for (const p of groupPanes(g)) unloadPane(p);   // ein laufender Stream in mpv läuft weiter
   delete focusedPane[id];
   log(`[${id}] Tab entladen`);
-  if (activeId === id) selectTab('claude'); else sendTabState();
+  if (activeId === id) {
+    // Zum nächsten noch geladenen Tab wechseln; ist keiner mehr offen, zum Update-Tab (lokal, braucht kaum Speicher)
+    const i = TAB_ORDER.indexOf(id), n = TAB_ORDER.length;
+    let next = 'update';
+    for (let k = 1; k < n; k++) { const gid = TAB_ORDER[(i + k) % n]; if (groupPanes(groupOf(gid)).some(p => p.view)) { next = gid; break; } }
+    selectTab(next === id ? 'update' : next);
+  } else sendTabState();
 }
 
 // ---------- Bild-im-Bild (Video als eigenes kleines Fenster, immer im Vordergrund) ----------
@@ -1000,6 +1006,10 @@ ipcMain.on('win-ctl', (e, what) => {
   else if (what === 'close') win.close();          // beachtet "Im Hintergrund weiterlaufen"
   else if (what === 'reload') { const wc = activeWc(); wc && wc.reload(); }
   else if (what === 'pip') pip(activeWc());
+});
+ipcMain.on('tab-pip', (e, id) => {
+  if (!tabbarView || e.sender !== tabbarView.webContents || !PIP_TABS.includes(id) || !tabs[id].view) return;
+  pip(tabs[id].view.webContents);
 });
 ipcMain.on('tab-unload', (e, id) => {
   if (!tabbarView || e.sender !== tabbarView.webContents || !groupOf(id)) return;
