@@ -411,11 +411,20 @@ const ADBLOCK_SITES = [
   { part: 'persist:youtube', key: 'adblockYoutube', tab: 'youtube', label: 'YouTube' },
   { part: 'persist:twitch',  key: 'adblockTwitch',  tab: 'twitchweb', label: 'Twitch' }
 ];
+// Eigener YouTube-Blocker (yt-adblock-preload.js): läuft vor den Seitenskripten, anders als die Engine-Skriptlets
+let ytPreloadId = null;
+function applyYoutubePreload(sess, on) {
+  try {
+    if (on && !ytPreloadId) ytPreloadId = sess.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'yt-adblock-preload.js') });
+    else if (!on && ytPreloadId) { sess.unregisterPreloadScript(ytPreloadId); ytPreloadId = null; }
+  } catch (e) { log('YouTube-Werbeblocker (Preload): ' + e.message); }
+}
 function applyAdblock(reloadKey = null) {
   for (const site of ADBLOCK_SITES) {
     const sess = session.fromPartition(site.part);
     const on = settings[site.key] !== false;
     if (on) adblock.enable(sess); else adblock.disable(sess);
+    if (site.key === 'adblockYoutube') applyYoutubePreload(sess, on);
     if (site.key === reloadKey) { const v = tabs[site.tab].view; if (v && !v.webContents.isDestroyed()) v.webContents.reload(); }
   }
   log('Werbeblocker: ' + ADBLOCK_SITES.map(x => `${x.label} ${settings[x.key] !== false ? 'an' : 'aus'}`).join(', '));
