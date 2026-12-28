@@ -83,7 +83,7 @@ const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const settings = Object.assign(
   { stats: true, keepRunning: false, autostart: false, waAutoload: false,
     quality: 'best', lowLatency: false, autoChat: true, chatMode: 'light', playerMode: 'auto', recent: [], favs: [],
-    updateAuto: true, updateSnoozeUntil: 0, updateLastNotified: 0, twitchClickToMpv: true, adblockYoutube: true, adblockTwitch: true, ytFirefox: true },
+    updateAuto: true, updateSnoozeUntil: 0, updateLastNotified: 0, twitchClickToMpv: true, adblockYoutube: true, adblockTwitch: true, ytFirefox: true, autoPip: false },
   (() => { try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch { return {}; } })()
 );
 function saveSettings() { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} }
@@ -307,6 +307,7 @@ function sendTabState() {
   if (!tabbarView || tabbarView.webContents.isDestroyed()) return;
   tabbarView.webContents.send('state', {
     active: activeId,
+    pip: PIP_TABS.includes(activeId) && !!(tabs[activeId] && tabs[activeId].view),
     tabs: GROUPS.map(g => {
       const ps = groupPanes(g);
       return {
@@ -361,6 +362,7 @@ function handleShortcut(e, input) {
     selectTab(TAB_ORDER[(i + (input.shift ? n - 1 : 1)) % n]);
   }
   else if (ctrl && input.shift && k === 'm') setSetting('stats', !settings.stats);
+  else if (ctrl && input.shift && k === 'p') pip(activeWc());
   else if (ctrl && input.shift && k === 'w') toggleChatMode();
   else if (ctrl && k === '0') zoomDelta(0);
   else if (ctrl && (k === '+' || k === '=')) zoomDelta(0.5);
@@ -696,9 +698,40 @@ function unloadTab(id) {
   if (activeId === id) selectTab('claude'); else sendTabState();
 }
 
+// ---------- Bild-im-Bild (Video als eigenes kleines Fenster, immer im Vordergrund) ----------
+// mode: 'toggle' | 'on' | 'off'. Nimmt das größte Video der Seite, das schon Daten hat.
+const PIP_JS = mode => `(async () => {
+  try {
+    if (document.pictureInPictureElement) {
+      if (${JSON.stringify(mode)} !== 'on') await document.exitPictureInPicture();
+      return 'aus';
+    }
+    if (${JSON.stringify(mode)} === 'off') return 'aus';
+    const vids = [...document.querySelectorAll('video')].filter(v => v.readyState > 0);
+    const playing = vids.filter(v => !v.paused);
+    if (${JSON.stringify(mode)} === 'on' && !playing.length) return 'kein laufendes Video';
+    const v = (playing.length ? playing : vids).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+    if (!v) return 'kein Video';
+    v.disablePictureInPicture = false;
+    await v.requestPictureInPicture();
+    return 'an';
+  } catch (e) { return 'Fehler: ' + e.message; }
+})()`;
+const PIP_TABS = ['youtube', 'discord'];
+function pip(wc, mode = 'toggle') {
+  if (!wc || wc.isDestroyed()) return Promise.resolve('');
+  return wc.executeJavaScript(PIP_JS(mode), true)   // true = wie ein Klick, sonst verweigert Chromium
+    .then(r => { if (r && r !== 'aus') log('Bild-im-Bild: ' + r); return r; })
+    .catch(e => { log('Bild-im-Bild fehlgeschlagen: ' + e.message); return ''; });
+}
 function selectTab(id) {
   const g = groupOf(id);
   if (!g || !win || win.isDestroyed()) return;
+  // Optional: beim Verlassen von YouTube läuft das Video als Bild-im-Bild weiter, beim Zurückkommen wieder im Tab
+  if (settings.autoPip && id !== activeId) {
+    if (PIP_TABS.includes(activeId)) pip(activeWc(), 'on');
+    if (PIP_TABS.includes(id) && tabs[id].view) pip(tabs[id].view.webContents, 'off');
+  }
   activeId = id;
   for (const p of groupPanes(g)) if (!p.view) createTabView(p);
   for (const pid of PANES) { const v = tabs[pid].view; if (v) v.setVisible(paneVisible(tabs[pid])); }
@@ -966,6 +999,7 @@ ipcMain.on('win-ctl', (e, what) => {
   else if (what === 'max') { if (win.isFullScreen()) win.setFullScreen(false); else if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
   else if (what === 'close') win.close();          // beachtet "Im Hintergrund weiterlaufen"
   else if (what === 'reload') { const wc = activeWc(); wc && wc.reload(); }
+  else if (what === 'pip') pip(activeWc());
 });
 ipcMain.on('tab-unload', (e, id) => {
   if (!tabbarView || e.sender !== tabbarView.webContents || !groupOf(id)) return;
@@ -1158,6 +1192,8 @@ const toggles = () => ([
     click: i => setSetting('adblockYoutube', i.checked) },
   { label: 'Werbeblocker auf Twitch (uBlock-Origin-Filter)', type: 'checkbox', checked: settings.adblockTwitch !== false,
     click: i => setSetting('adblockTwitch', i.checked) },
+  { label: 'Video beim Tab-Wechsel als Bild-im-Bild weiterspielen', type: 'checkbox', checked: !!settings.autoPip,
+    click: i => setSetting('autoPip', i.checked) },
   { label: 'YouTube als Firefox ausgeben (für die Google-Anmeldung)', type: 'checkbox', checked: settings.ytFirefox !== false,
     click: i => setSetting('ytFirefox', i.checked) },
   { label: 'Im Hintergrund weiterlaufen (Tray)', type: 'checkbox', checked: settings.keepRunning,
