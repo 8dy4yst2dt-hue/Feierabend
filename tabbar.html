@@ -2,26 +2,67 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <style>
-  html, body { margin: 0; height: 34px; background: #1f1e1d; overflow: hidden;
+  html, body { margin: 0; height: 42px; background: #1f1e1d; overflow: hidden;
     font: 13px system-ui, sans-serif; color: #c9c5bd; user-select: none; }
-  #bar { display: flex; height: 34px; align-items: stretch; padding-left: 6px; }
-  .tab { display: flex; align-items: center; gap: 8px; padding: 0 14px; cursor: pointer;
-    border-bottom: 2px solid transparent; box-sizing: border-box; }
-  .tab:hover { background: #2a2928; }
-  .tab.active { color: #fff; border-bottom-color: #d97757; background: #262624; }
-  .tab.off .label { opacity: .6; }
+  /* Die ganze Leiste ist Titelleiste (Fenster ziehen), Knöpfe und Tabs nicht */
+  #bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 42px; padding: 0 6px; gap: 10px;
+    -webkit-app-region: drag; box-sizing: border-box; border-bottom: 1px solid #2c2b29; }
+  .side { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; }
+  .side.right { justify-content: flex-end; }
+  .btn { -webkit-app-region: no-drag; display: flex; align-items: center; justify-content: center;
+    height: 30px; min-width: 32px; padding: 0 6px; box-sizing: border-box; border-radius: 6px;
+    border: 1px solid #3a3937; background: #2a2928; color: #c9c5bd; cursor: pointer; }
+  .btn:hover { background: #343331; color: #fff; }
+  .btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+
+  /* Tabs als Umschalter in der Mitte */
+  #tabs { -webkit-app-region: no-drag; display: flex; min-width: 0; overflow: hidden;
+    border: 1px solid #3a3937; border-radius: 7px; background: #262624; height: 30px; }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 14px; cursor: pointer; white-space: nowrap;
+    color: #9a968e; border-right: 1px solid #3a3937; }
+  .tab:last-child { border-right: 0; }
+  .tab:hover { background: #2e2d2b; color: #e6e2da; }
+  .tab.active { background: #3a3937; color: #fff; }
+  .tab.off .label { opacity: .7; }
   .badge { background: #d97757; color: #1f1e1d; border-radius: 9px; padding: 0 6px;
     font-size: 11px; font-weight: 700; line-height: 16px; }
-  .mem { font-size: 11px; color: #8a867e; }
-  .note { font-size: 12px; color: #d97757; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .x { font-size: 15px; line-height: 16px; color: #8a867e; padding: 0 5px; border-radius: 4px; }
-  .gear { margin-left: auto; padding: 0 14px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: #8a867e; }
-  .gear:hover { background: #2a2928; color: #fff; }
-  .x:hover { background: #3a3937; color: #fff; }
+  .mem { font-size: 11px; color: #7f7b74; }
+  .tab.active .mem { color: #b0aca4; }
+  .note { font-size: 12px; color: #d97757; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .x { font-size: 14px; line-height: 16px; color: #7f7b74; padding: 0 4px; border-radius: 4px; margin-right: -6px; }
+  .x:hover { background: #4a4947; color: #fff; }
+
+  #stats { -webkit-app-region: no-drag; font-size: 12.5px; color: #c9c5bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .wc { -webkit-app-region: no-drag; width: 38px; height: 30px; display: flex; align-items: center; justify-content: center;
+    border-radius: 6px; cursor: pointer; color: #c9c5bd; }
+  .wc:hover { background: #343331; color: #fff; }
+  .wc.close:hover { background: #c42b1c; }
+  .wc svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+
+  /* Schmale Fenster: erst die Auslastung, dann die MB-Angaben ausblenden */
+  @media (max-width: 1000px) { #stats { display: none; } }
+  @media (max-width: 760px) { .mem, .note { display: none; } .tab { padding: 0 10px; } }
 </style>
-<div id="bar"></div>
+<div id="bar">
+  <div class="side">
+    <div class="btn" id="reload" title="Neu laden (Strg+R)">
+      <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M12.5 1.5v3h-3"/></svg>
+    </div>
+    <div class="btn" id="gear" title="Einstellungen: Werbeblocker, YouTube-Kennung, Autostart …">
+      <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>
+    </div>
+  </div>
+  <div id="tabs"></div>
+  <div class="side right">
+    <span id="stats"></span>
+    <div class="wc" id="min" title="Minimieren"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></div>
+    <div class="wc" id="max" title="Maximieren"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8"/></svg></div>
+    <div class="wc close" id="close" title="Schließen"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></div>
+  </div>
+</div>
 <script>
-  const bar = document.getElementById('bar');
+  const tabsEl = document.getElementById('tabs');
+  const api = window.tabsApi;
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -29,10 +70,10 @@
     return e;
   }
   function render(state) {
-    bar.textContent = '';
+    tabsEl.textContent = '';
     for (const t of state.tabs) {
       const tab = el('div', 'tab' + (t.id === state.active ? ' active' : '') + (t.loaded ? '' : ' off'));
-      tab.title = t.loaded ? t.label : t.label + ' (wird beim ersten Klick geladen)';
+      tab.title = t.loaded ? `${t.label}${t.mem > 0 ? ` · ${t.mem} MB Arbeitsspeicher` : ''}` : t.label + ' (wird beim ersten Klick geladen)';
       tab.appendChild(el('span', 'label', t.label));
       if (t.badge > 0) tab.appendChild(el('span', 'badge', String(t.badge)));
       if (t.note) tab.appendChild(el('span', 'note', t.note));
@@ -40,16 +81,27 @@
       if (t.loaded && t.closable) {
         const x = el('span', 'x', '×');
         x.title = 'Tab entladen (gibt Arbeitsspeicher frei)';
-        x.addEventListener('click', ev => { ev.stopPropagation(); window.tabsApi.unload(t.id); });
+        x.addEventListener('click', ev => { ev.stopPropagation(); api.unload(t.id); });
         tab.appendChild(x);
       }
-      tab.addEventListener('click', () => window.tabsApi.select(t.id));
-      bar.appendChild(tab);
+      tab.addEventListener('click', () => api.select(t.id));
+      tabsEl.appendChild(tab);
     }
-    const gear = el('div', 'gear', '⚙ Einstellungen');
-    gear.title = 'Werbeblocker, YouTube-Kennung, Autostart …';
-    gear.addEventListener('click', () => { const r = gear.getBoundingClientRect(); window.tabsApi.settings(r.left, r.bottom); });
-    bar.appendChild(gear);
   }
-  window.tabsApi.onState(render);
+  const maxBtn = document.getElementById('max');
+  api.onStats(s => {
+    const st = document.getElementById('stats'); st.textContent = s.text || ''; st.title = s.full || '';
+    maxBtn.title = s.maximized ? 'Wiederherstellen' : 'Maximieren';
+    maxBtn.innerHTML = s.maximized
+      ? '<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6"/><path d="M4 4V2h6v6H8"/></svg>'
+      : '<svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8"/></svg>';
+  });
+  document.getElementById('reload').addEventListener('click', () => api.win('reload'));
+  document.getElementById('gear').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect(); api.settings(r.left, r.bottom);
+  });
+  document.getElementById('min').addEventListener('click', () => api.win('min'));
+  maxBtn.addEventListener('click', () => api.win('max'));
+  document.getElementById('close').addEventListener('click', () => api.win('close'));
+  api.onState(render);
 </script>

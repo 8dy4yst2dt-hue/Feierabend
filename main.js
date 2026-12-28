@@ -27,7 +27,7 @@ const YT_URL = process.env.CLAUDE_TEST_YT_URL || 'https://www.youtube.com/';
 const DC_URL = process.env.CLAUDE_TEST_DC_URL || 'https://discord.com/app';
 const ICON_PATH = path.join(__dirname, 'build', 'icon.png');
 const APP_ID = 'claude-fenster';
-const TAB_H = 34;
+const TAB_H = 42;   // eigene Titelleiste: Neu laden, Tabs, Auslastung, Fensterknöpfe
 
 // ---------- Erlaubte Hosts ----------
 // Claude: gehört zur App selbst und wird im Tab geladen
@@ -283,9 +283,23 @@ function guardNav(tab) {
 
 function updateTitle() {
   if (!win || win.isDestroyed()) return;
-  const title = activeTab().title || 'Claude';
-  const t = (settings.stats && statsText) ? `${statsText}   |   ${title}` : title;
+  const t = activeTab().title || 'Claude';   // nur noch für Taskleiste/Alt+Tab, die Auslastung steht in der eigenen Leiste
   if (win.getTitle() !== t) win.setTitle(t);
+  sendStats();
+}
+let appMb = 0;
+function sendStats() {
+  if (!tabbarView || tabbarView.webContents.isDestroyed() || !win || win.isDestroyed()) return;
+  let text = '', full = '';
+  if (settings.stats && lastSample) {
+    const m = lastSample.mem;
+    const parts = [`${monitor.gb(m.avail)} von ${monitor.gb(m.total)} GB frei`];   // CPU/GPU im Tooltip
+    if (m.swapUsed > 256 * 1048576) parts.push(`Swap ${monitor.gb(m.swapUsed)} GB`);
+    if (appMb) parts.unshift(`App ${appMb} MB`);
+    text = (m.avail < 0.8 * monitor.GB ? '⚠ ' : '') + parts.join(' · ');
+    full = (appMb ? `Feierabend belegt ${appMb} MB · ` : '') + statsText;
+  }
+  tabbarView.webContents.send('stats', { text, full, maximized: win.isMaximized() || win.isFullScreen() });
 }
 
 function sendTabState() {
@@ -706,6 +720,7 @@ function createWindow() {
     icon: ICON_PATH,
     backgroundColor: '#262624',
     autoHideMenuBar: true,
+    frame: false,          // Titelleiste zeichnet tabbar.html selbst
     show: false
   });
   if (st.maximized) win.maximize();
@@ -723,7 +738,7 @@ function createWindow() {
   twc.setWindowOpenHandler(() => ({ action: 'deny' }));
   twc.on('will-navigate', e => e.preventDefault());
   twc.on('before-input-event', handleShortcut);
-  twc.on('did-finish-load', sendTabState);
+  twc.on('did-finish-load', () => { sendTabState(); sendStats(); });
   twc.loadFile(path.join(__dirname, 'tabbar.html'));
 
   createTabView(tabs.claude);
@@ -731,8 +746,8 @@ function createWindow() {
   layout();
 
   win.on('resize', layout);
-  win.on('maximize', layout);
-  win.on('unmaximize', layout);
+  win.on('maximize', () => { layout(); sendStats(); });
+  win.on('unmaximize', () => { layout(); sendStats(); });
   win.on('enter-full-screen', layout);
   win.on('leave-full-screen', layout);
 
@@ -944,6 +959,14 @@ ipcMain.on('tab-select', (e, id) => {
 ipcMain.on('settings-menu', (e, x, y) => {
   if (!tabbarView || e.sender !== tabbarView.webContents || !win) return;
   Menu.buildFromTemplate(toggles()).popup({ window: win, x: Math.round(+x) || 0, y: Math.round(+y) || 0 });
+});
+// Fensterknöpfe der eigenen Titelleiste
+ipcMain.on('win-ctl', (e, what) => {
+  if (!tabbarView || e.sender !== tabbarView.webContents || !win || win.isDestroyed()) return;
+  if (what === 'min') win.minimize();
+  else if (what === 'max') { if (win.isFullScreen()) win.setFullScreen(false); else if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+  else if (what === 'close') win.close();          // beachtet "Im Hintergrund weiterlaufen"
+  else if (what === 'reload') { const wc = activeWc(); wc && wc.reload(); }
 });
 ipcMain.on('tab-unload', (e, id) => {
   if (!tabbarView || e.sender !== tabbarView.webContents || !groupOf(id)) return;
@@ -1207,9 +1230,10 @@ function tick() {
         const mb = p ? Math.round((p.memory.workingSetSize || 0) / 1024) : 0;
         if (Math.abs(mb - tabs[id].mem) >= 5) { tabs[id].mem = mb; changed = true; }
       }
+      appMb = Math.round(m.reduce((a, p) => a + (p.memory.workingSetSize || 0), 0) / 1024);
       if (changed) sendTabState();
       if (ticks % 8 === 0) { // alle ~16 s ins Log, damit ein Hänger nachvollziehbar ist
-        const mb = Math.round(m.reduce((a, p) => a + (p.memory.workingSetSize || 0), 0) / 1024);
+        const mb = appMb;
         const per = GROUPS.map(g => { const ps = groupPanes(g); return `${g.label} ${ps.some(p => p.view) ? ps.reduce((a, p) => a + (p.view ? p.mem : 0), 0) + ' MB' : 'aus'}`; }).join(', ');
         log(`App: ${m.length} Prozesse, ${mb} MB (${per}) | System: ${statsText}`);
       }
