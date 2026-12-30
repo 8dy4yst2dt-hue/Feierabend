@@ -7,6 +7,9 @@
 //   - ytInitialPlayerResponse (erster Seitenaufruf),
 //   - Antworten von fetch/XHR auf /youtubei/v1/player, /next, /get_watch, Shorts und Playlists (Navigation in der Seite),
 //   - JSON.parse (übrige Stellen).
+// Außerdem die Sperrmeldung "Werbeblocker sind auf YouTube nicht erlaubt": YouTube schickt sie in den Player-Daten
+// mit (auxiliaryUi.messageRenderers.enforcementMessageViewModel). Das Feld wird mit entfernt; erscheint der Dialog
+// trotzdem, wird er aus der Seite genommen und das Video läuft weiter.
 // Gehookt wird nur mit Proxys um die Originalfunktionen; die sehen für die Seite wie eingebaute Funktionen aus.
 // Function.prototype.toString bleibt unberührt (das hatte mit den uBO-Skriptlets den Player abstürzen lassen).
 const { contextBridge } = require('electron');
@@ -29,7 +32,7 @@ function ytAdblock() {
   const AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
   const URL_RE = /\/youtubei\/v1\/(player|next|get_watch|reel\/reel_watch_sequence|reel\/reel_item_watch)\b|\/playlist\?list=/;
   const nativeParse = JSON.parse, nativeStringify = JSON.stringify;
-  let removed = 0;
+  let removed = 0, blocked = 0, dialogs = 0;
 
   // Entfernt Werbefelder; gibt zurück, ob etwas entfernt wurde
   function prune(o, depth = 0) {
@@ -37,6 +40,12 @@ function ytAdblock() {
     let hit = false;
     if (Array.isArray(o)) { for (const x of o) hit = prune(x, depth + 1) || hit; return hit; }
     for (const k of AD_KEYS) if (k in o) { delete o[k]; hit = true; }
+    // Sperrmeldung wegen Werbeblocker
+    const mr = o.auxiliaryUi && o.auxiliaryUi.messageRenderers;
+    if (mr && typeof mr === 'object' && 'enforcementMessageViewModel' in mr) { delete mr.enforcementMessageViewModel; hit = true; blocked++; }
+    if (o.messageRenderers && typeof o.messageRenderers === 'object' && 'enforcementMessageViewModel' in o.messageRenderers) {
+      delete o.messageRenderers.enforcementMessageViewModel; hit = true; blocked++;
+    }
     // Shorts: Werbe-Einträge in der Abfolge
     if (Array.isArray(o.entries)) {
       const n = o.entries.length;
@@ -122,5 +131,28 @@ function ytAdblock() {
     }
   }
 
+  // 5. Falls die Sperrmeldung doch als Dialog erscheint: Dialog samt Abdunklung entfernen, Video weiterlaufen lassen
+  let queued = false;
+  const sweep = () => {
+    queued = false;
+    const msg = document.querySelector('ytd-enforcement-message-view-model');
+    if (!msg) return;
+    const dlg = msg.closest('tp-yt-paper-dialog, ytd-popup-container > *') || msg;
+    dlg.remove();
+    for (const b of document.querySelectorAll('tp-yt-iron-overlay-backdrop')) b.remove();
+    document.documentElement.style.removeProperty('overflow');
+    document.body && document.body.style.removeProperty('overflow');
+    dialogs++;
+    const player = document.getElementById('movie_player');
+    const video = document.querySelector('#movie_player video, video');
+    try {
+      if (player && typeof player.playVideo === 'function') player.playVideo();
+      else if (video && video.paused) video.play();
+    } catch (e) {}
+  };
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(sweep); } })
+    .observe(document, { childList: true, subtree: true });
+
   Object.defineProperty(window, Symbol.for('feierabend.ytAdblock.removed'), { get: () => removed });
+  Object.defineProperty(window, Symbol.for('feierabend.ytAdblock.enforcement'), { get: () => ({ blocked, dialogs }) });
 }
